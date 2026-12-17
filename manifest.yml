@@ -1,0 +1,34 @@
+# MedTrace — Atlassian Forge app.
+#
+# Traces Jira requirements against Confluence documentation and reports
+# traceability gaps. Read-only: the app never writes to Jira or
+# Confluence, and calls run as the viewing user.
+#
+# Before deploying, run `forge register` to replace the placeholder
+# app id below with a real registered app id.
+modules:
+  jira:globalPage:
+    - key: medtrace-global-page
+      resource: frontend
+      resolver:
+        function: resolver
+      title: MedTrace
+  function:
+    - key: resolver
+      handler: backend/index.handler
+resources:
+  - key: frontend
+    path: src/frontend
+    entry:
+      index: App.tsx
+permissions:
+  scopes:
+    - read:jira-work
+    - search:confluence
+    - read:confluence-content.summary
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
