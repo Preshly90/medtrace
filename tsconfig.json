@@ -20,9 +20,7 @@
     "types": [
       "node"
     ],
-    "verbatimModuleSyntax": true,
-    "allowImportingTsExtensions": true,
-    "noEmit": true
+    "verbatimModuleSyntax": true
   },
   "include": [
     "src",

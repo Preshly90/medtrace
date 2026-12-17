@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { analyzeGaps } from "../src/backend/gap-engine.ts";
-import type { DocPage, Requirement } from "../src/shared/types.ts";
+import { analyzeGaps } from "../src/backend/gap-engine";
+import type { DocPage, Requirement } from "../src/shared/types";
 
 const NOW = new Date("2026-12-17T00:00:00.000Z");
 

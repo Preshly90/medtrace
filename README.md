@@ -21,7 +21,7 @@ apply.
 
 ## Layout
 
-- `src/frontend/` — Custom UI dashboard (`App.tsx`, `Dashboard.tsx`,
+- `src/frontend/` — UI Kit dashboard (`App.tsx`, `Dashboard.tsx`,
   `styles.css`).
 - `src/backend/index.ts` — Forge resolver exposing `getGapReport`.
 - `src/backend/jira.ts` — read-only Jira requirement search.
@@ -41,13 +41,18 @@ npm run typecheck
 
 ## Deploy
 
-The manifest ships with a placeholder app id. Register the app first,
-then deploy and install:
+The app is registered (app id in `manifest.yml`) and deployed to the
+development environment, installed in Jira and Confluence on the demo
+site one-atlas-lxky.atlassian.net:
+
+https://one-atlas-lxky.atlassian.net/jira/apps/2136f43e-5726-4043-a376-1c71f3e9faa2/6a3854de-f21e-4744-acc4-2530a0764cbb
+
+To redeploy:
 
 ```bash
-forge register
-forge deploy
-forge install
+forge deploy -e development
+forge install -e development -s one-atlas-lxky.atlassian.net -p Jira --confirm-scopes
+forge install -e development -s one-atlas-lxky.atlassian.net -p Confluence --confirm-scopes
 ```
 
 Open MedTrace from the Jira Apps menu, enter a Jira project key and an
