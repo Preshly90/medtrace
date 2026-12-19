@@ -44,6 +44,7 @@ export function analyzeGaps(
   requirements: Requirement[],
   pages: DocPage[],
   options: GapEngineOptions = {},
+  warnings: string[] = [],
 ): GapReport {
   const now = options.now ?? new Date();
   const staleDays = options.staleDays ?? 90;
@@ -97,7 +98,11 @@ export function analyzeGaps(
       }
     }
 
-    const isDone = requirement.status.toLowerCase() === "done";
+    const isDone =
+      requirement.statusCategory?.toLowerCase() === "done" ||
+      ["done", "resolved", "closed"].includes(
+        requirement.status.toLowerCase(),
+      );
     if (isDone && !hasLabel(requirement.labels, verificationLabel)) {
       gaps.push({
         id: `missing-verification:${requirement.key}`,
@@ -171,5 +176,9 @@ export function analyzeGaps(
     pageCount: pages.length,
     gaps,
     countsByType,
+    warnings:
+      requirements.length === 0
+        ? [...warnings, "No requirements found in this project."]
+        : warnings,
   };
 }

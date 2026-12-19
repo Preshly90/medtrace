@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { analyzeGaps } from "../src/backend/gap-engine";
+import { extractRequirementKeys } from "../src/backend/confluence";
 import type { DocPage, Requirement } from "../src/shared/types";
 
 const NOW = new Date("2026-12-17T00:00:00.000Z");
@@ -101,4 +102,61 @@ describe("analyzeGaps", () => {
     assert.equal(report.score, 0);
     assert.equal(report.gaps[0]?.severity, "high");
   });
+  it("treats Resolved and done-category statuses as done", () => {
+    const a = analyzeGaps([requirement({ status: "Resolved" })], [page()], { now: NOW });
+    assert.equal(a.countsByType["missing-verification"], 1);
+    const b = analyzeGaps([requirement({ status: "Shipped", statusCategory: "done" })], [page()], { now: NOW });
+    assert.equal(b.countsByType["missing-verification"], 1);
+  });
+
+  it("warns when no requirements are found and passes warnings through", () => {
+    const report = analyzeGaps([], [], { now: NOW }, ["truncated"]);
+    assert.ok(report.warnings.includes("truncated"));
+    assert.ok(report.warnings.some((w) => w.includes("No requirements")));
+  });
+
+  it("extracts requirement keys case-insensitively without duplicates", () => {
+    assert.deepEqual(extractRequirementKeys("see med-1, MED-1 and CG-42."), ["MED-1", "CG-42"]);
+    assert.deepEqual(extractRequirementKeys("no keys here"), []);
+  });
+});
+
+import { buildCql, chunkKeys, mergePages } from "../src/backend/confluence";
+
+describe("targeted Confluence search (timeout fix)", () => {
+  it("chunks and dedupes requirement keys", () => {
+    const keys = Array.from({ length: 45 }, (_, i) => `CG-${i + 1}`);
+    const chunks = chunkKeys([...keys, "cg-1"]);
+    assert.deepEqual(chunks.map((c) => c.length), [20, 20, 5]);
+  });
+
+  it("builds targeted text CQL, with optional space scope", () => {
+    assert.equal(
+      buildCql(["CG-1", "CG-2"]),
+      'type = page AND (text ~ "CG-1" OR text ~ "CG-2") ORDER BY lastmodified DESC',
+    );
+    assert.ok(buildCql(["CG-1"], "DOCS").includes('space = "DOCS"'));
+  });
+
+  it("merges chunk results without duplicate pages", () => {
+    const merged = mergePages([[page()], [page(), page({ id: "200" })]]);
+    assert.deepEqual(merged.map((p) => p.id), ["100", "200"]);
+  });
+});
+
+import { answerQuestion } from "../src/backend/ask";
+
+it("ask answers critical gaps from evidence only", () => {
+  const report = analyzeGaps(
+    [{ key: "CG-1", summary: "x", status: "To Do", labels: [], updatedAt: "2026-12-01T00:00:00Z" }],
+    [], { now: new Date("2026-12-19T00:00:00Z") });
+  const a = answerQuestion("What are the critical gaps?", report);
+  assert.match(a.answer, /1 critical gap/);
+  assert.match(a.evidence[0] ?? "", /No Confluence page mentions CG-1/);
+  const b = answerQuestion("Tell me about CG-1", report);
+  assert.match(b.answer, /CG-1 has 2 gaps/);
+  const c = answerQuestion("What is the score?", report);
+  assert.match(c.answer, /Traceability score/);
+  const d = answerQuestion("unrelated weather", report);
+  assert.match(d.answer, /only answer from the report evidence/);
 });

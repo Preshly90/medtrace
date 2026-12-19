@@ -22,7 +22,8 @@
   "private": true,
   "scripts": {
     "test": "node --import tsx --test tests/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:ui": "esbuild src/frontend-custom/main.tsx --bundle --minify --outfile=static/bundle.js && cp src/frontend-custom/index.html src/frontend-custom/styles.css static/"
   },
   "type": "module",
   "version": "0.1.0"

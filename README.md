@@ -13,6 +13,8 @@ against documentation held in Confluence and reports traceability gaps.
 - **Missing risk label.** A requirement with no `risk-` label.
 - **Orphan page.** A Confluence page that traces to no known requirement.
 
+Ask MedTrace (dashboard panel, Rovo agent and MCP tool) answers questions from the same report evidence only. No model invents conclusions.
+
 Each run returns a traceability score from 0 to 100 and a list of gaps
 with severity, message and evidence. The rules are deterministic: the
 same inputs always produce the same report. The app is read-only and
@@ -21,12 +23,16 @@ apply.
 
 ## Layout
 
-- `src/frontend/` — UI Kit dashboard (`App.tsx`, `Dashboard.tsx`,
-  `styles.css`).
+- `src/frontend-custom/` — React Custom UI dashboard (`main.tsx`,
+  `styles.css`, `index.html`), built to `static/` with esbuild.
+  Navy sidebar, hero, metric cards, Operational Health donut and a
+  Critical Gaps panel where every gap expands to its evidence.
+  Responsive: sidebar collapses to a top bar on mobile.
 - `src/backend/index.ts` — Forge resolver exposing `getGapReport`.
 - `src/backend/jira.ts` — read-only Jira requirement search.
 - `src/backend/confluence.ts` — read-only Confluence page search and
   requirement-key extraction.
+- `src/backend/ask.ts` — deterministic Ask MedTrace evidence answers.
 - `src/backend/gap-engine.ts` — pure, unit-tested gap rules.
 - `src/shared/types.ts` — types shared by frontend and backend.
 - `tests/gap-engine.test.ts` — gap engine tests.
@@ -37,6 +43,7 @@ apply.
 npm install
 npm test
 npm run typecheck
+npm run build:ui
 ```
 
 ## Deploy
@@ -50,10 +57,30 @@ https://one-atlas-lxky.atlassian.net/jira/apps/2136f43e-5726-4043-a376-1c71f3e9f
 To redeploy:
 
 ```bash
-forge deploy -e development
+npm run build:ui
+forge deploy -e development --no-verify
+forge deploy -e production --no-verify
 forge install -e development -s one-atlas-lxky.atlassian.net -p Jira --confirm-scopes
 forge install -e development -s one-atlas-lxky.atlassian.net -p Confluence --confirm-scopes
 ```
 
-Open MedTrace from the Jira Apps menu, enter a Jira project key and an
-optional Confluence space key, and run the analysis.
+Open MedTrace from the Jira Apps menu, enter a Jira project key, an
+optional Confluence space key and a stale threshold in days, and run
+the analysis.
+
+## Limits
+
+- At most 500 requirements and 100 documentation pages per run.
+  Confluence search targets pages mentioning a requirement key from
+  the project (chunked, parallel, 12s budget) instead of scanning
+  every page on the site, which timed out at the 25s Forge limit.
+  Truncation is reported as a warning in the dashboard, never
+  silently. Orphan detection covers key-mentioning pages only.
+- Requirement keys are matched in page titles and bodies, case
+  insensitively. Links that never mention the key are not traced.
+- If Confluence search is unavailable the report still runs and warns
+  that documentation gaps may be overstated.
+- Verification and risk classification are label conventions
+  (`verified`, `risk-` prefix), not workflow enforcement.
+
+Demo documentation seed pages: `docs/seed-confluence.md`.

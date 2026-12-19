@@ -8,27 +8,87 @@
 modules:
   jira:globalPage:
     - key: medtrace-global-page
-      resource: frontend/index
-      render: native
+      resource: frontend
       resolver:
         function: resolver
       title: MedTrace
+  rovo:agent:
+    - key: medtrace-agent
+      name: MedTrace
+      description: >-
+        Healthcare operations intelligence. Traces Jira requirements
+        against Confluence documentation and reports traceability gaps
+        with evidence.
+      prompt: |
+        You are MedTrace. Use the ask-medtrace action with a Jira
+        project key and the user's question. Answer only from the
+        evidence the action returns. Never invent gaps, pages or
+        scores. If the action says there is no data, say that plainly.
+        MedTrace is read-only and cannot write to Jira or Confluence.
+      conversationStarters:
+        - What are the critical gaps in project CG?
+        - Which requirements in project CG are undocumented?
+        - What is the traceability score for project CG?
+      actions:
+        - ask-medtrace
+  rovo:mcp:
+    - key: medtrace-mcp
+      name: MedTrace MCP
+      tools:
+        - ask-medtrace
+  action:
+    - key: ask-medtrace
+      name: Ask MedTrace
+      function: ask-fn
+      actionVerb: GET
+      description: >-
+        Answer a traceability question for a Jira project from
+        deterministic gap evidence. Read-only.
+      inputs:
+        projectKey:
+          title: Jira project key
+          type: string
+          required: true
+          description: Jira project key holding the requirements, for example CG
+        question:
+          title: Question
+          type: string
+          required: true
+          description: Question about critical gaps, undocumented requirements, stale documentation, verification, risk labels, orphan pages, the score, or a requirement key
+        spaceKey:
+          title: Confluence space key
+          type: string
+          required: false
+          description: Optional Confluence space key to limit the documentation search
+        staleDays:
+          title: Stale after (days)
+          type: integer
+          required: false
+          description: Optional days before documentation counts as stale, defaults to 90
   function:
     - key: resolver
       handler: backend/index.handler
+    - key: ask-fn
+      handler: backend/index.askMedTraceAction
 resources:
   - key: frontend
-    path: src/frontend
-    entry:
-      index: App.tsx
+    path: static
 permissions:
   scopes:
     - read:jira-work
     - search:confluence
     - read:confluence-content.summary
 app:
+  rovo:
+    tag: medtrace
+    description: Every action accounted for. Every operational gap visible.
+    keywords:
+      - jira
+      - confluence
+      - traceability
+      - healthcare-operations
   runtime:
     name: nodejs24.x
-    memoryMB: 256
+    memoryMB: 512
     architecture: arm64
   id: ari:cloud:ecosystem::app/2136f43e-5726-4043-a376-1c71f3e9faa2

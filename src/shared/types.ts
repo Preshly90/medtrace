@@ -13,6 +13,8 @@ export interface Requirement {
   summary: string;
   /** Jira status name, for example "In Progress" or "Done". */
   status: string;
+  /** Jira status category key: "new", "indeterminate" or "done". */
+  statusCategory?: string;
   labels: string[];
   /** ISO timestamp of the last update. */
   updatedAt: string;
@@ -57,6 +59,8 @@ export interface GapReport {
   pageCount: number;
   gaps: Gap[];
   countsByType: Record<GapType, number>;
+  /** Non-fatal problems, for example a truncated search. */
+  warnings: string[];
 }
 
 export interface GapEngineOptions {
@@ -76,4 +80,17 @@ export interface GapReportRequest {
   /** Optional Confluence space key to limit the documentation search. */
   spaceKey?: string;
   staleDays?: number;
+}
+
+export interface AskAnswer {
+  answer: string;
+  evidence: string[];
+  score: number;
+  requirementCount: number;
+  pageCount: number;
+  gapCount: number;
+}
+
+export interface AskRequest extends GapReportRequest {
+  question: string;
 }
