@@ -30,6 +30,14 @@ function daysBetween(earlier: string, later: Date): number {
   return Math.floor((later.getTime() - start) / DAY_MS);
 }
 
+/** Missing or epoch-fallback dates are unknown, never "very old". */
+function knownTime(value: string): number {
+  const time = Date.parse(value);
+  return Number.isNaN(time) || time < Date.UTC(2000, 0, 1) ? Number.NaN : time;
+}
+
+const NOT_VERIFIABLE_STATUSES = ["cancelled", "canceled", "won't do", "wont do", "duplicate", "rejected"];
+
 function hasLabel(labels: string[], wanted: string): boolean {
   return labels.some((label) => label.toLowerCase() === wanted.toLowerCase());
 }
@@ -41,11 +49,14 @@ function hasLabelPrefix(labels: string[], prefix: string): boolean {
 }
 
 export function analyzeGaps(
-  requirements: Requirement[],
-  pages: DocPage[],
+  rawRequirements: Requirement[],
+  rawPages: DocPage[],
   options: GapEngineOptions = {},
   warnings: string[] = [],
 ): GapReport {
+  // Defensive dedupe: a duplicated issue or page must not double-count.
+  const requirements = [...new Map(rawRequirements.map((r) => [r.key.toUpperCase(), r])).values()];
+  const pages = [...new Map(rawPages.map((p) => [p.id, p])).values()];
   const now = options.now ?? new Date();
   const staleDays = options.staleDays ?? 90;
   const verificationLabel = options.verificationLabel ?? "verified";
@@ -77,13 +88,16 @@ export function analyzeGaps(
         evidence: `No Confluence page mentions ${requirement.key}.`,
       });
     } else {
-      const freshest = linked.reduce((a, b) =>
-        Date.parse(a.updatedAt) >= Date.parse(b.updatedAt) ? a : b,
-      );
-      const pageAge = daysBetween(freshest.updatedAt, now);
+      const dated = linked.filter((p) => !Number.isNaN(knownTime(p.updatedAt)));
+      const freshest = dated.length
+        ? dated.reduce((a, b) => (knownTime(a.updatedAt) >= knownTime(b.updatedAt) ? a : b))
+        : undefined;
+      const pageAge = freshest ? daysBetween(freshest.updatedAt, now) : 0;
       const requirementChangedAfterPage =
-        Date.parse(requirement.updatedAt) > Date.parse(freshest.updatedAt);
-      if (pageAge > staleDays && requirementChangedAfterPage) {
+        freshest !== undefined &&
+        !Number.isNaN(knownTime(requirement.updatedAt)) &&
+        knownTime(requirement.updatedAt) > knownTime(freshest.updatedAt);
+      if (freshest && pageAge > staleDays && requirementChangedAfterPage) {
         gaps.push({
           id: `stale-documentation:${requirement.key}`,
           type: "stale-documentation",
@@ -99,18 +113,19 @@ export function analyzeGaps(
     }
 
     const isDone =
-      requirement.statusCategory?.toLowerCase() === "done" ||
-      ["done", "resolved", "closed"].includes(
-        requirement.status.toLowerCase(),
-      );
+      !NOT_VERIFIABLE_STATUSES.includes(requirement.status.toLowerCase()) &&
+      (requirement.statusCategory?.toLowerCase() === "done" ||
+        ["done", "resolved", "closed"].includes(
+          requirement.status.toLowerCase(),
+        ));
     if (isDone && !hasLabel(requirement.labels, verificationLabel)) {
       gaps.push({
         id: `missing-verification:${requirement.key}`,
         type: "missing-verification",
         severity: "high",
         requirementKey: requirement.key,
-        message: `${requirement.key} is Done with no verification evidence.`,
-        evidence: `Status is Done but the "${verificationLabel}" label is missing.`,
+        message: `${requirement.key} is ${requirement.status} with no verification evidence.`,
+        evidence: `Status is ${requirement.status} but the "${verificationLabel}" label is missing.`,
       });
     }
 
@@ -153,7 +168,7 @@ export function analyzeGaps(
   gaps.sort(
     (a, b) =>
       severityRank[a.severity] - severityRank[b.severity] ||
-      a.id.localeCompare(b.id),
+      a.id.localeCompare(b.id, undefined, { numeric: true }),
   );
 
   const countsByType: Record<GapType, number> = {
@@ -171,7 +186,8 @@ export function analyzeGaps(
 
   return {
     generatedAt: now.toISOString(),
-    score: Math.max(0, 100 - deduction),
+    // No requirements means nothing was analysed: never a perfect score.
+    score: requirements.length === 0 ? 0 : Math.max(0, 100 - deduction),
     requirementCount: requirements.length,
     pageCount: pages.length,
     gaps,

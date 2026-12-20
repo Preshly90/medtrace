@@ -50,3 +50,8 @@ main{flex:1;padding:20px;min-width:0;display:grid;gap:16px;align-content:start;m
  .topbar{align-items:stretch}.live{display:none}
 }
 .ask-row{display:flex;gap:10px}.ask-row input{flex:1;padding:11px 12px;border:1px solid #cbd5e1;border-radius:10px}.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.chips button{border:1px solid #bfdbfe;background:#eff6ff;color:#1d4ed8;border-radius:999px;padding:6px 12px}.ask-answer{margin-top:14px;border:1px dashed #cbd5e1;border-radius:12px;padding-left:16px}
+.field-error{flex-basis:100%;margin:0;color:#b91c1c;font-size:13px;font-weight:600}
+.ask-row input{min-width:0}
+.chips button:disabled{opacity:.5;cursor:not-allowed}
+button:focus-visible,input:focus-visible{outline:3px solid #38bdf8;outline-offset:2px}
+.search:focus-within{border-color:#38bdf8;box-shadow:0 0 0 3px rgba(56,189,248,.35)}

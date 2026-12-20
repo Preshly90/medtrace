@@ -2,7 +2,12 @@
 
 Create these Confluence pages on one-atlas-lxky.atlassian.net so CG
 traceability improves from 0 documentation pages. Each page mentions
-its requirement keys in title and body, which is how MedTrace traces.
+its requirement keys in the body, which is how MedTrace traces.
+The live demo has 3 documentation pages: the two seed pages below
+plus the existing "Session storage migration notes" page, which
+mentions CG-3. With only the two seed pages the report reads
+2 documentation pages; the gap count and 84 percent score are
+the same either way.
 
 ## Page 1: CG requirements documentation
 Body: This page documents CG-1 Add password reset flow (link expires

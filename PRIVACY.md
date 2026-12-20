@@ -17,7 +17,7 @@ Existing Jira and Confluence permissions apply. MedTrace cannot read anything yo
 
 MedTrace is read only. It never writes to Jira or Confluence. It stores no report, requirement, procedure or personal data. Each analysis is computed from live data and shown to you.
 
-Ask MedTrace, the Rovo agent and the MCP tool answer from the same computed evidence. They do not invent gaps or scores.
+Ask MedTrace, the Rovo agent and the MCP tool answer from the same computed evidence. They do not invent gaps or scores. When you use the Rovo agent or an MCP client, your question and the evidence in the answer are processed by Atlassian's AI services under Atlassian's own terms; MedTrace itself stores none of it.
 
 ## Sharing
 

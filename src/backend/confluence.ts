@@ -10,13 +10,14 @@ import type { FetchResult } from "./jira";
  * sequentially. On a small project (CG, 8 issues) that alone blew the
  * 25s Forge function timeout. Now the search is targeted: only pages
  * whose text mentions one of the requirement keys are fetched, in
- * parallel chunks, without the unused labels expansion, under a hard
- * time budget that returns partial results with a truncation warning
- * instead of timing out.
+ * parallel chunks, under a hard deadline anchored to the start of
+ * the whole analysis. Partial results are salvaged: one failed chunk
+ * degrades to a warning, never to zero pages. Truncation is always
+ * reported, never silent.
  *
  * Trade-off, stated honestly in the report warnings: orphan detection
- * now covers pages that mention a requirement key from this project.
- * Pages mentioning no key at all are no longer scanned.
+ * covers pages that mention a requirement key from this project.
+ * Pages mentioning no key at all are not scanned.
  */
 
 interface ConfluenceContent {
@@ -30,13 +31,12 @@ interface ConfluenceContent {
 /**
  * /wiki/rest/api/content/search returns each result AS the content
  * object. /wiki/rest/api/search wraps it in a `content` field with an
- * excerpt. The previous parser only accepted the wrapped shape, so
- * every real result was skipped and seeded pages (SD space, CG-1..8)
- * reported as 0 documentation pages. Accept both shapes.
+ * excerpt. Accept both shapes.
  */
 interface ConfluenceSearchResponse {
   results?: Array<Partial<ConfluenceContent> & { content?: ConfluenceContent; excerpt?: string }>;
   totalSize?: number;
+  _links?: { next?: string };
 }
 
 export function parseSearchResults(data: ConfluenceSearchResponse): DocPage[] {
@@ -49,7 +49,7 @@ export function parseSearchResults(data: ConfluenceSearchResponse): DocPage[] {
       id: String(content.id),
       title: content.title ?? "Untitled",
       labels: [],
-      updatedAt: content.history?.lastUpdated?.when ?? content.version?.when ?? new Date(0).toISOString(),
+      updatedAt: content.history?.lastUpdated?.when ?? content.version?.when ?? "",
       requirementKeys: extractRequirementKeys(`${content.title ?? ""} ${bodyText}`),
     });
   }
@@ -74,16 +74,24 @@ export const KEYS_PER_QUERY = 20;
 const CONCURRENCY = 4;
 const PAGE_SIZE = 25;
 const MAX_PAGES = 100;
-/** Stop starting new Confluence work after this long. Forge kills the
- *  function at 25s; Jira + analysis need headroom. */
+/** Confluence gets at most this long, and never past the caller's
+ *  overall deadline. Forge kills the function at 25s. */
 export const CONFLUENCE_BUDGET_MS = 12_000;
+
+export function isValidSpaceKey(spaceKey: unknown): boolean {
+  return typeof spaceKey === "string" && SPACE_KEY_PATTERN.test(spaceKey.trim());
+}
 
 export function extractRequirementKeys(text: string): string[] {
   return [...new Set((text.match(REQUIREMENT_KEY_PATTERN) ?? []).map((k) => k.toUpperCase()))];
 }
 
 function stripStorageFormat(html: string): string {
-  return html.replace(/<[^>]*>/g, " ");
+  return html
+    .replace(/&#0*45;|&hyphen;|&ndash;|&mdash;/gi, "-")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/<\/(p|li|tr|div|h[1-6])\s*>|<br\s*\/?>/gi, " ")
+    .replace(/<[^>]*>/g, "");
 }
 
 export function chunkKeys(keys: string[], size = KEYS_PER_QUERY): string[][] {
@@ -112,18 +120,21 @@ async function searchChunk(cql: string, deadline: number, maxPages = MAX_PAGES):
   for (;;) {
     if (Date.now() > deadline) { truncated = true; break; }
     const response = await api.asUser().requestConfluence(
-      route`/wiki/rest/api/content/search?cql=${cql}&limit=${PAGE_SIZE}&start=${start}&expand=history.lastUpdated,body.storage`,
+      route`/wiki/rest/api/content/search?cql=${cql}&limit=${PAGE_SIZE}&start=${start}&expand=history.lastUpdated,version,body.storage`,
     );
     if (!response.ok) {
-      const detail = (await response.text().catch(() => "")).slice(0, 300);
-      throw new Error(`Confluence search failed with status ${response.status}. ${detail}`);
+      throw new Error(`Confluence search failed with status ${response.status}.`);
     }
     const data = (await response.json()) as ConfluenceSearchResponse;
     const results = data.results ?? [];
     pages.push(...parseSearchResults(data));
-    if (results.length < PAGE_SIZE) break;
+    start += results.length;
+    const moreAvailable =
+      results.length === PAGE_SIZE ||
+      (typeof data.totalSize === "number" && start < data.totalSize) ||
+      Boolean(data._links?.next);
+    if (results.length === 0 || !moreAvailable) break;
     if (pages.length >= maxPages) { truncated = true; break; }
-    start += PAGE_SIZE;
   }
   return { pages, truncated };
 }
@@ -131,40 +142,69 @@ async function searchChunk(cql: string, deadline: number, maxPages = MAX_PAGES):
 export async function fetchDocPages(
   spaceKey: string | undefined,
   requirementKeys: string[],
+  overallDeadline: number = Date.now() + CONFLUENCE_BUDGET_MS,
 ): Promise<FetchResult<DocPage>> {
   let space: string | undefined;
-  if (spaceKey !== undefined && spaceKey.trim() !== "") {
-    space = spaceKey.trim();
-    if (!SPACE_KEY_PATTERN.test(space)) throw new Error(`Invalid Confluence space key: ${spaceKey}`);
+  if (spaceKey !== undefined && String(spaceKey).trim() !== "") {
+    if (!isValidSpaceKey(spaceKey)) throw new Error("Invalid Confluence space key. Check the space key or leave it blank.");
+    space = String(spaceKey).trim();
   }
   if (requirementKeys.length === 0) return { items: [], truncated: false };
 
-  const deadline = Date.now() + CONFLUENCE_BUDGET_MS;
+  const deadline = Math.min(Date.now() + CONFLUENCE_BUDGET_MS, overallDeadline);
   const chunks = chunkKeys(requirementKeys);
   const lists: DocPage[][] = [];
+  const warnings: string[] = [];
   let truncated = false;
+  let failures = 0;
   let next = 0;
   async function worker(): Promise<void> {
     for (;;) {
       const index = next++;
       if (index >= chunks.length) return;
       if (Date.now() > deadline) { truncated = true; return; }
-      const result = await searchChunk(buildCql(chunks[index] as string[], space), deadline);
-      lists.push(result.pages);
-      if (result.truncated) truncated = true;
+      try {
+        const result = await searchChunk(buildCql(chunks[index] as string[], space), deadline);
+        lists.push(result.pages);
+        if (result.truncated) truncated = true;
+      } catch (err) {
+        // Salvage the other chunks: one failed query must not turn
+        // every requirement undocumented.
+        failures += 1;
+        truncated = true;
+        warnings.push(`Part of the documentation search failed (${err instanceof Error ? err.message : "unknown error"}) Documentation gaps may be overstated.`);
+      }
     }
   }
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, chunks.length) }, worker));
+  if (failures > 0 && lists.length === 0) {
+    throw new Error(warnings[0] ?? "Confluence search unavailable.");
+  }
 
-  let merged = mergePages(lists);
-  if (merged.length === 0 && Date.now() <= deadline) {
+  // Drop fuzzy CQL matches that mention no requirement key at all:
+  // they are not documentation for this project and would otherwise
+  // inflate the page count and read as orphans.
+  let merged = mergePages(lists).filter((page) => page.requirementKeys.length > 0);
+
+  const covered = new Set(merged.flatMap((p) => p.requirementKeys.map((k) => k.toUpperCase())));
+  const uncovered = requirementKeys.some((k) => !covered.has(k.toUpperCase()));
+  if (uncovered && Date.now() <= deadline) {
     // Fallback: text indexing can lag on freshly created pages and
     // hyphenated keys tokenise oddly in some indexes. Scan the most
-    // recently modified pages (seeded docs are recent) and keep only
-    // pages that actually mention a requested key in title/body.
-    const recent = await searchChunk(buildRecentCql(space), deadline, PAGE_SIZE);
-    merged = filterPagesForKeys(recent.pages, requirementKeys);
+    // recently modified pages and keep only pages that actually
+    // mention a requested key in title or body.
+    try {
+      const recent = await searchChunk(buildRecentCql(space), deadline, PAGE_SIZE);
+      if (recent.truncated) truncated = true;
+      merged = mergePages([merged, filterPagesForKeys(recent.pages, requirementKeys)]);
+    } catch {
+      truncated = true;
+      warnings.push("The recent-pages documentation fallback failed. Documentation gaps may be overstated.");
+    }
   }
+
+  // Deterministic cap: freshest pages survive, same every run.
+  merged.sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0) || a.id.localeCompare(b.id));
   if (merged.length > MAX_PAGES) truncated = true;
-  return { items: merged.slice(0, MAX_PAGES), truncated };
+  return { items: merged.slice(0, MAX_PAGES), truncated, warnings };
 }

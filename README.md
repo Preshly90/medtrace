@@ -32,7 +32,7 @@ apply.
   Navy sidebar, hero, metric cards, Operational Health donut and a
   Critical Gaps panel where every gap expands to its evidence.
   Responsive: sidebar collapses to a top bar on mobile.
-- `src/backend/index.ts` — Forge resolver exposing `getGapReport`.
+- `src/backend/index.ts` — Forge resolver (`getGapReport`, `askMedTrace`) plus the Rovo/MCP `ask-medtrace` action.
 - `src/backend/jira.ts` — read-only Jira requirement search.
 - `src/backend/confluence.ts` — read-only Confluence page search and
   requirement-key extraction.
@@ -62,10 +62,13 @@ To redeploy:
 
 ```bash
 npm run build:ui
-forge deploy -e development --no-verify
-forge deploy -e production --no-verify
+npm test && npm run typecheck
+forge deploy -e development
+forge deploy -e production
 forge install -e development -s one-atlas-lxky.atlassian.net -p Jira --confirm-scopes
 forge install -e development -s one-atlas-lxky.atlassian.net -p Confluence --confirm-scopes
+forge install -e production -s one-atlas-lxky.atlassian.net -p Jira --confirm-scopes
+forge install -e production -s one-atlas-lxky.atlassian.net -p Confluence --confirm-scopes
 ```
 
 Open MedTrace from the Jira Apps menu, enter project key CG, leave
@@ -90,3 +93,4 @@ pages, 8 gaps (all missing a risk label), 0 critical gaps and an
   (`verified`, `risk-` prefix), not workflow enforcement.
 
 Demo documentation seed pages: `docs/seed-confluence.md`.
+Privacy policy: `PRIVACY.md`.
