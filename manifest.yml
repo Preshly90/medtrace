@@ -77,7 +77,7 @@ permissions:
   scopes:
     - read:jira-work
     - search:confluence
-    - read:confluence-content.summary
+    - read:confluence-content.all
 app:
   rovo:
     tag: medtrace

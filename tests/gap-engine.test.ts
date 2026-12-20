@@ -121,7 +121,7 @@ describe("analyzeGaps", () => {
   });
 });
 
-import { buildCql, chunkKeys, mergePages } from "../src/backend/confluence";
+import { buildCql, buildRecentCql, chunkKeys, filterPagesForKeys, mergePages, parseSearchResults } from "../src/backend/confluence";
 
 describe("targeted Confluence search (timeout fix)", () => {
   it("chunks and dedupes requirement keys", () => {
@@ -133,9 +133,29 @@ describe("targeted Confluence search (timeout fix)", () => {
   it("builds targeted text CQL, with optional space scope", () => {
     assert.equal(
       buildCql(["CG-1", "CG-2"]),
-      'type = page AND (text ~ "CG-1" OR text ~ "CG-2") ORDER BY lastmodified DESC',
+      'type = page AND (text ~ "CG-1" OR title ~ "CG-1" OR text ~ "CG-2" OR title ~ "CG-2") ORDER BY lastmodified DESC',
     );
     assert.ok(buildCql(["CG-1"], "DOCS").includes('space = "DOCS"'));
+  });
+
+  it("parses direct content/search results (seeded SD pages)", () => {
+    const pages = parseSearchResults({ results: [
+      { id: "111", title: "CG requirements documentation", history: { lastUpdated: { when: "2026-12-19T23:00:00Z" } },
+        body: { storage: { value: "<p>Documents CG-1, CG-2, CG-3 and CG-4.</p>" } } },
+      { id: "112", title: "CG operations documentation",
+        body: { storage: { value: "<p>Documents CG-5, CG-6, CG-7 and CG-8.</p>" } } },
+    ]});
+    assert.deepEqual(pages.map((p) => p.requirementKeys),
+      [["CG-1", "CG-2", "CG-3", "CG-4"], ["CG-5", "CG-6", "CG-7", "CG-8"]]);
+  });
+
+  it("parses wrapped /search results and filters fallback pages", () => {
+    const pages = parseSearchResults({ results: [
+      { content: { id: "9", title: "Notes" }, excerpt: "mentions CG-1" },
+      { id: "10", title: "Unrelated", body: { storage: { value: "<p>no keys</p>" } } },
+    ]});
+    assert.deepEqual(filterPagesForKeys(pages, ["CG-1"]).map((p) => p.id), ["9"]);
+    assert.equal(buildRecentCql("SD"), 'type = page AND space = "SD" ORDER BY lastmodified DESC');
   });
 
   it("merges chunk results without duplicate pages", () => {

@@ -19,16 +19,51 @@ import type { FetchResult } from "./jira";
  * Pages mentioning no key at all are no longer scanned.
  */
 
+interface ConfluenceContent {
+  id: string;
+  title?: string;
+  history?: { lastUpdated?: { when?: string } };
+  version?: { when?: string };
+  body?: { storage?: { value?: string } };
+}
+
+/**
+ * /wiki/rest/api/content/search returns each result AS the content
+ * object. /wiki/rest/api/search wraps it in a `content` field with an
+ * excerpt. The previous parser only accepted the wrapped shape, so
+ * every real result was skipped and seeded pages (SD space, CG-1..8)
+ * reported as 0 documentation pages. Accept both shapes.
+ */
 interface ConfluenceSearchResponse {
-  results?: Array<{
-    content?: {
-      id: string;
-      title?: string;
-      history?: { lastUpdated?: { when?: string } };
-      body?: { storage?: { value?: string } };
-    };
-  }>;
+  results?: Array<Partial<ConfluenceContent> & { content?: ConfluenceContent; excerpt?: string }>;
   totalSize?: number;
+}
+
+export function parseSearchResults(data: ConfluenceSearchResponse): DocPage[] {
+  const pages: DocPage[] = [];
+  for (const result of data.results ?? []) {
+    const content = result.content ?? result;
+    if (!content?.id) continue;
+    const bodyText = stripStorageFormat(content.body?.storage?.value ?? result.excerpt ?? "");
+    pages.push({
+      id: String(content.id),
+      title: content.title ?? "Untitled",
+      labels: [],
+      updatedAt: content.history?.lastUpdated?.when ?? content.version?.when ?? new Date(0).toISOString(),
+      requirementKeys: extractRequirementKeys(`${content.title ?? ""} ${bodyText}`),
+    });
+  }
+  return pages;
+}
+
+export function filterPagesForKeys(pages: DocPage[], keys: string[]): DocPage[] {
+  const wanted = new Set(keys.map((k) => k.toUpperCase()));
+  return pages.filter((page) => page.requirementKeys.some((k) => wanted.has(k.toUpperCase())));
+}
+
+export function buildRecentCql(spaceKey?: string): string {
+  const spaceClause = spaceKey ? ` AND space = "${spaceKey}"` : "";
+  return `type = page${spaceClause} ORDER BY lastmodified DESC`;
 }
 
 const SPACE_KEY_PATTERN = /^[A-Za-z0-9_~.-]{1,255}$/;
@@ -59,7 +94,7 @@ export function chunkKeys(keys: string[], size = KEYS_PER_QUERY): string[][] {
 }
 
 export function buildCql(keys: string[], spaceKey?: string): string {
-  const textClause = keys.map((k) => `text ~ "${k}"`).join(" OR ");
+  const textClause = keys.flatMap((k) => [`text ~ "${k}"`, `title ~ "${k}"`]).join(" OR ");
   const spaceClause = spaceKey ? ` AND space = "${spaceKey}"` : "";
   return `type = page${spaceClause} AND (${textClause}) ORDER BY lastmodified DESC`;
 }
@@ -70,7 +105,7 @@ export function mergePages(lists: DocPage[][]): DocPage[] {
   return [...byId.values()];
 }
 
-async function searchChunk(cql: string, deadline: number): Promise<{ pages: DocPage[]; truncated: boolean }> {
+async function searchChunk(cql: string, deadline: number, maxPages = MAX_PAGES): Promise<{ pages: DocPage[]; truncated: boolean }> {
   const pages: DocPage[] = [];
   let start = 0;
   let truncated = false;
@@ -79,23 +114,15 @@ async function searchChunk(cql: string, deadline: number): Promise<{ pages: DocP
     const response = await api.asUser().requestConfluence(
       route`/wiki/rest/api/content/search?cql=${cql}&limit=${PAGE_SIZE}&start=${start}&expand=history.lastUpdated,body.storage`,
     );
-    if (!response.ok) throw new Error(`Confluence search failed with status ${response.status}.`);
+    if (!response.ok) {
+      const detail = (await response.text().catch(() => "")).slice(0, 300);
+      throw new Error(`Confluence search failed with status ${response.status}. ${detail}`);
+    }
     const data = (await response.json()) as ConfluenceSearchResponse;
     const results = data.results ?? [];
-    for (const result of results) {
-      if (result.content === undefined) continue;
-      const content = result.content;
-      const bodyText = stripStorageFormat(content.body?.storage?.value ?? "");
-      pages.push({
-        id: content.id,
-        title: content.title ?? "Untitled",
-        labels: [],
-        updatedAt: content.history?.lastUpdated?.when ?? new Date(0).toISOString(),
-        requirementKeys: extractRequirementKeys(`${content.title ?? ""} ${bodyText}`),
-      });
-    }
+    pages.push(...parseSearchResults(data));
     if (results.length < PAGE_SIZE) break;
-    if (pages.length >= MAX_PAGES) { truncated = true; break; }
+    if (pages.length >= maxPages) { truncated = true; break; }
     start += PAGE_SIZE;
   }
   return { pages, truncated };
@@ -129,7 +156,15 @@ export async function fetchDocPages(
   }
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, chunks.length) }, worker));
 
-  const merged = mergePages(lists);
+  let merged = mergePages(lists);
+  if (merged.length === 0 && Date.now() <= deadline) {
+    // Fallback: text indexing can lag on freshly created pages and
+    // hyphenated keys tokenise oddly in some indexes. Scan the most
+    // recently modified pages (seeded docs are recent) and keep only
+    // pages that actually mention a requested key in title/body.
+    const recent = await searchChunk(buildRecentCql(space), deadline, PAGE_SIZE);
+    merged = filterPagesForKeys(recent.pages, requirementKeys);
+  }
   if (merged.length > MAX_PAGES) truncated = true;
   return { items: merged.slice(0, MAX_PAGES), truncated };
 }

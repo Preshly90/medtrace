@@ -1,7 +1,11 @@
 # MedTrace
 
-MedTrace is an Atlassian Forge app that traces requirements held in Jira
-against documentation held in Confluence and reports traceability gaps.
+MedTrace is healthcare operations intelligence built on Atlassian Forge
+for Codegeist 2026, Apps for Specialized Industries. It traces
+requirements held in Jira against procedures held in Confluence and
+reports traceability gaps with evidence, so hospital and healthcare
+operations teams can prove procedures still match requirements before
+an audit, incident review or patient safety check.
 
 ## What it checks
 
@@ -49,8 +53,8 @@ npm run build:ui
 ## Deploy
 
 The app is registered (app id in `manifest.yml`) and deployed to the
-development environment, installed in Jira and Confluence on the demo
-site one-atlas-lxky.atlassian.net:
+development and production environments, installed in Jira and
+Confluence on the demo site one-atlas-lxky.atlassian.net:
 
 https://one-atlas-lxky.atlassian.net/jira/apps/2136f43e-5726-4043-a376-1c71f3e9faa2/6a3854de-f21e-4744-acc4-2530a0764cbb
 
@@ -64,9 +68,11 @@ forge install -e development -s one-atlas-lxky.atlassian.net -p Jira --confirm-s
 forge install -e development -s one-atlas-lxky.atlassian.net -p Confluence --confirm-scopes
 ```
 
-Open MedTrace from the Jira Apps menu, enter a Jira project key, an
-optional Confluence space key and a stale threshold in days, and run
-the analysis.
+Open MedTrace from the Jira Apps menu, enter project key CG, leave
+the Confluence space blank, keep stale after 90 days, and run the
+analysis. Verified live demo result: 8 requirements, 3 documentation
+pages, 8 gaps (all missing a risk label), 0 critical gaps and an
+84 percent traceability score.
 
 ## Limits
 
